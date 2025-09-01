@@ -44,7 +44,7 @@ const generatePositions = (num, radius, minDistance) => {
   return positions;
 };
 
-function ProjectScatter({ projects, positions, onProjectClick, focusedProjectId, anyProjectFocused }) {
+function ProjectScatter({ projects, positions, onProjectClick, focusedProjectId, anyProjectFocused, onDeselect }) {
   return (
     <group>
       {positions.length > 0 && projects.map((project, index) => (
@@ -56,6 +56,7 @@ function ProjectScatter({ projects, positions, onProjectClick, focusedProjectId,
           onPlaneClick={() => onProjectClick(project, positions[index])}
           isFocused={project.sys.id === focusedProjectId}
           anyProjectFocused={anyProjectFocused}
+          onDeselect={onDeselect}
         />
       ))}
     </group>
@@ -75,7 +76,7 @@ function CameraController({ isFocused, focusPoint, isOrbiting }) {
       const distance = camera.position.distanceTo(focusPoint);
       const planeSize = 4.5; // This is the base size of the plane geometry.
       // This is the value to tweak. A smaller value (e.g., 1.2) makes the plane appear larger.
-      const desiredVisibleHeight = planeSize * 1.5; 
+      const desiredVisibleHeight = planeSize * 0.95; 
       targetFov = 2 * Math.atan(desiredVisibleHeight / (2 * distance)) * (180 / Math.PI);
     }
     
@@ -105,7 +106,7 @@ function CameraController({ isFocused, focusPoint, isOrbiting }) {
       enablePan={false}
       enableRotate={true}
       autoRotate={isOrbiting}
-      autoRotateSpeed={0.5}
+      autoRotateSpeed={0.25}
       maxPolarAngle={Math.PI / 1.8}
       minPolarAngle={Math.PI / 3}
       enableDamping={true}
@@ -198,17 +199,16 @@ function App() {
 
   return (
     <>
-      <Header onInfoClick={openInfoModal} />
+      <Header onInfoClick={openInfoModal} isProjectFocused={!!focusedProject} />
       <div
         className="app-container"
         style={{ width: '100vw', height: 'calc(100vh - 0px)', position: 'relative', overflowY: isMobileView ? 'auto' : 'hidden' }}
-        onClick={handleAppContainerClick}
       >
         {isMobileView ? (
           <MobileProjectList projects={displayableProjects} />
         ) : (
           <>
-            <Canvas camera={{ fov: 50, position: initialCameraPosition }} style={{ zIndex: 0 }}>
+            <Canvas camera={{ fov: 50, position: initialCameraPosition }} style={{ zIndex: 0 }} onPointerMissed={handleDeselect}>
               <color attach="background" args={['#ffffff']} />
               <ambientLight intensity={1.0} />
               <pointLight position={[0, 10, 10]} intensity={0.5} />
@@ -225,6 +225,7 @@ function App() {
                     onProjectClick={handleProjectClick}
                     focusedProjectId={focusedProject?.sys?.id}
                     anyProjectFocused={!!focusedProject}
+                    onDeselect={handleDeselect}
                   />
                 )}
               </Suspense>
@@ -232,6 +233,7 @@ function App() {
             <ProjectFooter
               projectDetails={focusedProject?.fields}
               isVisible={!!focusedProject}
+              isProjectFocused={!!focusedProject}
             />
           </>
         )}

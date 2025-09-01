@@ -2,9 +2,10 @@ import React, { useState, useEffect, useRef } from 'react'; // Import useState, 
 import { CSSTransition } from 'react-transition-group'; // Import CSSTransition
 
 // Added isVisible prop
-function ProjectFooter({ projectDetails, isVisible }) { // Removed onResumeCarousel prop
+function ProjectFooter({ projectDetails, isVisible, isProjectFocused }) { // Removed onResumeCarousel prop
   const [detailsForRender, setDetailsForRender] = useState(projectDetails);
   const nodeRef = useRef(null); // Create the ref here
+  const footerClasses = `project-footer ${isProjectFocused ? 'project-focused' : ''}`;
 
   useEffect(() => {
     // Update detailsForRender only when becoming visible or if details change while visible
@@ -25,7 +26,7 @@ function ProjectFooter({ projectDetails, isVisible }) { // Removed onResumeCarou
       unmountOnExit
       nodeRef={nodeRef}
     >
-      <div className="project-footer" ref={nodeRef}>
+      <div className={footerClasses} ref={nodeRef}>
         {/* Column 1: Title, Pill & Description */}
         <div className="footer-col1 footer-title-description-block">
           <div className="footer-title-pill-wrapper">

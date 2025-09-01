@@ -11,11 +11,18 @@
   background-color: transparent; /* Ensure it has a background */
   z-index: 100; /* Keep it above other content like canvas */
   box-sizing: border-box;
+  color: #000;
+  transition: color 0.4s ease-in-out;
+}
+
+.app-header.project-focused {
+  color: #fff;
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.3);
 }
 
 .header-name {
   font-size: 2.75em; /* Adjust size */
-  font-weight: 400; /* Black weight for impact */
+  font-weight: 500; /* Black weight for impact */
   /* text-transform: uppercase;*/
 }
 
@@ -44,7 +51,7 @@
   font-family: inherit;
   font-size: 2.0em; /* Same font size as .header-nav a */
   font-weight: 400; /* Same font weight as .header-nav a */
-  color: black; /* Same color as .header-nav a */
+  color: inherit; /* Same color as .header-nav a */
   text-decoration: none;
   cursor: pointer;
   outline: none;

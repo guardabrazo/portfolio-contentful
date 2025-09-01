@@ -6,10 +6,17 @@ import { Billboard, Html, shaderMaterial } from '@react-three/drei';
 import { extend } from '@react-three/fiber';
 
 const RoundedRectMaterial = shaderMaterial(
-  { map: null, radius: 0.15, smoothness: 0.01, opacity: 1.0 },
+  { map: null, radius: 0.15, smoothness: 0.01, opacity: 1.0, texRepeat: new THREE.Vector2(1, 1), texOffset: new THREE.Vector2(0, 0) },
   /*glsl*/`
     varying vec2 vUv;
-    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+    varying vec2 vOriginalUv;
+    uniform vec2 texRepeat;
+    uniform vec2 texOffset;
+    void main() {
+      vOriginalUv = uv;
+      vUv = uv * texRepeat + texOffset;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
   `,
   /*glsl*/`
     uniform sampler2D map;
@@ -17,8 +24,9 @@ const RoundedRectMaterial = shaderMaterial(
     uniform float smoothness;
     uniform float opacity;
     varying vec2 vUv;
+    varying vec2 vOriginalUv;
     void main() {
-      vec2 uv = vUv * 2.0 - 1.0;
+      vec2 uv = vOriginalUv * 2.0 - 1.0;
       vec2 abs_uv = abs(uv);
       float dist = length(max(abs_uv - vec2(1.0 - radius), 0.0)) - radius;
       float alpha = 1.0 - smoothstep(-smoothness, 0.0, dist);
@@ -30,10 +38,14 @@ const RoundedRectMaterial = shaderMaterial(
 extend({ RoundedRectMaterial });
 
 // Accept index, planeScale. Removed onProjectLinkHover, onResumeCarousel.
-function ProjectPlane({ project, position, index, onPlaneClick, isFocused, planeScale = 1.0, anyProjectFocused }) {
+function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyProjectFocused, onDeselect }) {
   const groupRef = useRef();
   const materialRef = useRef();
+  const aspectRatio = 16 / 9;
+  const initialRepeatX = 1 / aspectRatio;
+  const initialOffsetX = (1 - initialRepeatX) / 2;
   const [hovered, setHovered] = useState(false);
+  const [isLoaded, setIsLoaded] = useState(false);
   const videoRef = useRef(null);
   const [texture, setTexture] = useState(null);
   const posterImageUrl = project.fields.poster?.fields?.file?.url;
@@ -41,41 +53,32 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, plane
 
   useEffect(() => {
     let videoElement; let currentTexture; let onCanPlayHandler = null;
-    if (videoUrl) {
-      videoElement = document.createElement('video'); videoRef.current = videoElement; 
-      videoElement.src = videoUrl; videoElement.crossOrigin = 'anonymous'; videoElement.loop = true; videoElement.muted = true; videoElement.playsInline = true;
-      // Use 'loadedmetadata' event
-      onCanPlayHandler = () => { 
-        if (videoElement) { // Ensure videoElement still exists
-          currentTexture = new THREE.VideoTexture(videoElement);
-          // currentTexture.minFilter = THREE.LinearFilter; // Optional: improve quality
-          // currentTexture.magFilter = THREE.LinearFilter; // Optional: improve quality
-          // currentTexture.format = THREE.RGBFormat; // Optional: if alpha not needed
-          
-          setTexture(currentTexture); 
-          
-          // Ensure video is paused after texture creation
-          videoElement.pause();
 
-          // It might be beneficial to ensure the material updates after texture is set
-          // This is often handled by R3F, but for VideoTexture, explicit update can sometimes help.
-          // If groupRef.current and its material exist, you could try:
-          // if (groupRef.current?.children[0]?.material) {
-          //   groupRef.current.children[0].material.needsUpdate = true;
-          // }
+    const setupTexture = (tex) => {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      setTexture(tex);
+      setIsLoaded(true);
+    };
+
+    if (videoUrl) {
+      videoElement = document.createElement('video'); videoRef.current = videoElement;
+      videoElement.src = videoUrl; videoElement.crossOrigin = 'anonymous'; videoElement.loop = true; videoElement.muted = true; videoElement.playsInline = true;
+      onCanPlayHandler = () => {
+        if (videoElement) {
+          currentTexture = new THREE.VideoTexture(videoElement);
+          setupTexture(currentTexture);
+          videoElement.pause();
         }
       };
-      videoElement.addEventListener('loadedmetadata', onCanPlayHandler); // Changed event
-      videoElement.load(); // Start loading the video
+      videoElement.addEventListener('loadedmetadata', onCanPlayHandler);
+      videoElement.load();
     } else if (posterImageUrl) {
       currentTexture = new THREE.TextureLoader().load(posterImageUrl, (tex) => {
-        // tex.minFilter = THREE.LinearFilter; // Optional
-        // tex.magFilter = THREE.LinearFilter; // Optional
-        setTexture(tex); 
+        setupTexture(tex);
       }, undefined, (err) => {
         console.error('Error loading image texture:', err, posterImageUrl);
       });
-      setTexture(currentTexture); 
     }
     return () => {
       if (videoElement && onCanPlayHandler) { videoElement.removeEventListener('loadedmetadata', onCanPlayHandler); } // Changed event
@@ -101,17 +104,39 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, plane
   }, [isFocused, texture, videoUrl]); 
 
   useFrame((state, delta) => {
-    if (groupRef.current && texture) {
-      const targetHoverScale = !isFocused && hovered ? planeScale * 1.1 : planeScale;
-      groupRef.current.scale.x = MathUtils.lerp(groupRef.current.scale.x, targetHoverScale, delta * 5);
-      groupRef.current.scale.y = MathUtils.lerp(groupRef.current.scale.y, targetHoverScale, delta * 5);
-      groupRef.current.scale.z = MathUtils.lerp(groupRef.current.scale.z, targetHoverScale, delta * 5);
+    if (groupRef.current && texture && materialRef.current) {
+      const hoverScale = 1.1;
+      let targetScaleX, targetScaleY, targetScaleZ;
+
+      if (!isLoaded) {
+        targetScaleX = targetScaleY = targetScaleZ = 0;
+      } else if (isFocused) {
+        targetScaleX = 16 / 9;
+        targetScaleY = 1;
+        targetScaleZ = 1;
+      } else {
+        const scale = hovered && !anyProjectFocused ? hoverScale : 1.0;
+        targetScaleX = scale;
+        targetScaleY = scale;
+        targetScaleZ = scale;
+      }
+
+      groupRef.current.scale.x = MathUtils.lerp(groupRef.current.scale.x, targetScaleX, delta * 5);
+      groupRef.current.scale.y = MathUtils.lerp(groupRef.current.scale.y, targetScaleY, delta * 5);
+      groupRef.current.scale.z = MathUtils.lerp(groupRef.current.scale.z, targetScaleZ, delta * 5);
+
+      // Animate texture offset and repeat via uniforms
+      const targetRepeatX = isFocused ? 1 : initialRepeatX;
+      const targetOffsetX = isFocused ? 0 : initialOffsetX;
+
+      // Apply to the material
+      materialRef.current.uniforms.texRepeat.value.x = MathUtils.lerp(materialRef.current.uniforms.texRepeat.value.x, targetRepeatX, delta * 5);
+      materialRef.current.uniforms.texOffset.value.x = MathUtils.lerp(materialRef.current.uniforms.texOffset.value.x, targetOffsetX, delta * 5);
 
       // Fade in/out logic
-      if (materialRef.current) {
-        const targetOpacity = isFocused || !anyProjectFocused ? 1.0 : 0.0;
-        materialRef.current.uniforms.opacity.value = MathUtils.lerp(materialRef.current.uniforms.opacity.value, targetOpacity, delta * 5);
-      }
+      const baseOpacity = isFocused || !anyProjectFocused ? 1.0 : 0.0;
+      const targetOpacity = isLoaded ? baseOpacity : 0.0;
+      materialRef.current.uniforms.opacity.value = MathUtils.lerp(materialRef.current.uniforms.opacity.value, targetOpacity, delta * 5);
     }
   });
 
@@ -127,7 +152,7 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, plane
     <Billboard position={position}>
       <group
         ref={groupRef}
-        scale={[planeScale, planeScale, planeScale]}
+        scale={[0, 0, 0]}
         onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }}
         onPointerOut={(event) => {
           event.stopPropagation();
@@ -135,8 +160,9 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, plane
         }}
         onClick={(event) => {
           event.stopPropagation();
-          // Only allow clicking if no other project is already focused.
-          if (onPlaneClick && !anyProjectFocused) {
+          if (isFocused) {
+            onDeselect();
+          } else if (onPlaneClick && !anyProjectFocused) {
             onPlaneClick();
           }
         }}
@@ -144,7 +170,18 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, plane
         {/* Geometry size remains constant, scale is applied to the group */}
         <mesh name="front-plane">
           <planeGeometry args={[basePlaneSize, basePlaneSize]} />
-          <roundedRectMaterial ref={materialRef} map={texture} radius={0.15} smoothness={0.01} transparent={true} toneMapped={false} opacity={1.0} />
+          <roundedRectMaterial
+            key={texture.uuid}
+            ref={materialRef}
+            map={texture}
+            radius={0.15}
+            smoothness={0.01}
+            transparent={true}
+            toneMapped={false}
+            opacity={1.0}
+            texRepeat={[initialRepeatX, 1]}
+            texOffset={[initialOffsetX, 0]}
+          />
         </mesh>
         {/* "GO TO FULL PROJECT" link removed from here */}
         {/* Debug angle display REMOVED */}

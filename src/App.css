@@ -24,6 +24,8 @@ h1 {
 }
 
 .project-footer {
+  color: #fff;
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.3);
   position: absolute;
   bottom: 0;
   left: 0;
@@ -43,6 +45,7 @@ h1 {
   align-items: flex-start; 
   padding: 10px 15px; 
 }
+
 
 /* Column styles for two-column layout */
 .footer-title-description-block { /* Column 1 */
@@ -81,13 +84,13 @@ h1 {
 
 .transparent-pill {
   background-color: transparent;
-  border: 1px solid black;
-  color: black;
+  border: 1px solid white;
+  color: white;
 }
 
 .transparent-pill:hover {
-  background-color: black;
-  color: white;
+  background-color: white;
+  color: black;
 }
 
 .footer-client-year-block { /* Column 2 */
