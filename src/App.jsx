@@ -170,9 +170,9 @@ function App() {
 
   if (displayableProjects.length > 0) {
     displayableProjects.sort((a, b) => {
-      const orderA = a.fields.displayOrder || 0;
-      const orderB = b.fields.displayOrder || 0;
-      return orderA - orderB;
+      const yearA = parseInt(a.fields.year, 10) || 0;
+      const yearB = parseInt(b.fields.year, 10) || 0;
+      return yearB - yearA;
     });
   }
 
