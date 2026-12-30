@@ -234,22 +234,6 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
     }
   }, [isFocused, videoUrl]);
 
-  // Initialize scale and shader uniforms ONCE on mount so re-renders never reset animated values
-  useLayoutEffect(() => {
-    if (!texture || hasInitializedRef.current) return;
-    if (groupRef.current) {
-      groupRef.current.scale.set(0, 0, 0);
-    }
-    if (materialRef.current) {
-      materialRef.current.uniforms.uTexture.value = texture;
-      materialRef.current.uniforms.radius.value = 0.15;
-      materialRef.current.uniforms.opacity.value = 0.0;
-      materialRef.current.uniforms.texRepeat.value.set(initialRepeatX, initialRepeatY);
-      materialRef.current.uniforms.texOffset.value.set(initialOffsetX, initialOffsetY);
-    }
-    hasInitializedRef.current = true;
-  }, [texture, initialRepeatX, initialRepeatY, initialOffsetX, initialOffsetY]);
-
   // Compute square-crop UV repeat/offset for the unfocused thumbnail state
   const { initialRepeatX, initialOffsetX, initialRepeatY, initialOffsetY } = useMemo(() => {
     if (mediaAspect >= 1) {
@@ -270,6 +254,22 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
       };
     }
   }, [mediaAspect]);
+
+  // Initialize scale and shader uniforms ONCE on mount so re-renders never reset animated values
+  useLayoutEffect(() => {
+    if (!texture || hasInitializedRef.current) return;
+    if (groupRef.current) {
+      groupRef.current.scale.set(0, 0, 0);
+    }
+    if (materialRef.current) {
+      materialRef.current.uniforms.uTexture.value = texture;
+      materialRef.current.uniforms.radius.value = 0.15;
+      materialRef.current.uniforms.opacity.value = 0.0;
+      materialRef.current.uniforms.texRepeat.value.set(initialRepeatX, initialRepeatY);
+      materialRef.current.uniforms.texOffset.value.set(initialOffsetX, initialOffsetY);
+    }
+    hasInitializedRef.current = true;
+  }, [texture, initialRepeatX, initialRepeatY, initialOffsetX, initialOffsetY]);
 
   useFrame((state, delta) => {
     if (groupRef.current && texture && materialRef.current) {
