@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState, useEffect } from 'react';
+import React, { useMemo, useRef, useState, useEffect, useLayoutEffect } from 'react';
 import { useLoader, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { MathUtils } from 'three';
@@ -144,6 +144,8 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
     isFocusedRef.current = isFocused;
   }, [isFocused]);
 
+  const hasInitializedRef = useRef(false);
+
   const playAndSwapToVideo = (videoEl) => {
     const swapWhenFrameReady = () => {
       if (videoRef.current !== videoEl || !isFocusedRef.current) return;
@@ -155,7 +157,9 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
         videoTextureRef.current = vidTex;
       }
       videoTextureRef.current.needsUpdate = true;
-      setTexture(videoTextureRef.current);
+      if (materialRef.current) {
+        materialRef.current.uniforms.uTexture.value = videoTextureRef.current;
+      }
     };
 
     videoEl
@@ -230,12 +234,21 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
     }
   }, [isFocused, videoUrl]);
 
-  // Keep material uniform in sync when swapping from poster texture to video texture
-  useEffect(() => {
-    if (materialRef.current && texture) {
-      materialRef.current.uniforms.uTexture.value = texture;
+  // Initialize scale and shader uniforms ONCE on mount so re-renders never reset animated values
+  useLayoutEffect(() => {
+    if (!texture || hasInitializedRef.current) return;
+    if (groupRef.current) {
+      groupRef.current.scale.set(0, 0, 0);
     }
-  }, [texture]);
+    if (materialRef.current) {
+      materialRef.current.uniforms.uTexture.value = texture;
+      materialRef.current.uniforms.radius.value = 0.15;
+      materialRef.current.uniforms.opacity.value = 0.0;
+      materialRef.current.uniforms.texRepeat.value.set(initialRepeatX, initialRepeatY);
+      materialRef.current.uniforms.texOffset.value.set(initialOffsetX, initialOffsetY);
+    }
+    hasInitializedRef.current = true;
+  }, [texture, initialRepeatX, initialRepeatY, initialOffsetX, initialOffsetY]);
 
   // Compute square-crop UV repeat/offset for the unfocused thumbnail state
   const { initialRepeatX, initialOffsetX, initialRepeatY, initialOffsetY } = useMemo(() => {
@@ -310,7 +323,6 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
     <Billboard position={position}>
       <group
         ref={groupRef}
-        scale={[0, 0, 0]}
         onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }}
         onPointerOut={(event) => {
           event.stopPropagation();
@@ -330,14 +342,8 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
           <planeGeometry args={[basePlaneSize, basePlaneSize]} />
           <roundedRectMaterial
             ref={materialRef}
-            uTexture={texture}
-            radius={0.15}
-            smoothness={0.01}
             transparent={true}
             toneMapped={false}
-            opacity={1.0}
-            texRepeat={[initialRepeatX, initialRepeatY]}
-            texOffset={[initialOffsetX, initialOffsetY]}
           />
         </mesh>
       </group>
