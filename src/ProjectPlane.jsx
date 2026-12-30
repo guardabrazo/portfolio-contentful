@@ -28,8 +28,11 @@ const RoundedRectMaterial = shaderMaterial(
     void main() {
       vec2 uv = vOriginalUv * 2.0 - 1.0;
       vec2 abs_uv = abs(uv);
-      float dist = length(max(abs_uv - vec2(1.0 - radius), 0.0)) - radius;
-      float alpha = 1.0 - smoothstep(-smoothness, 0.0, dist);
+      float alpha = 1.0;
+      if (radius > 0.001) {
+        float dist = length(max(abs_uv - vec2(1.0 - radius), 0.0)) - radius;
+        alpha = 1.0 - smoothstep(-smoothness, 0.0, dist);
+      }
       vec4 texColor = texture2D(map, vUv);
       gl_FragColor = vec4(texColor.rgb, texColor.a * alpha * opacity);
     }
@@ -37,71 +40,209 @@ const RoundedRectMaterial = shaderMaterial(
 );
 extend({ RoundedRectMaterial });
 
+const getOptimizedPosterUrl = (url) => {
+  if (!url) return null;
+  const fullUrl = url.startsWith('//') ? `https:${url}` : url;
+  if (fullUrl.includes('images.ctfassets.net')) {
+    const separator = fullUrl.includes('?') ? '&' : '?';
+    return `${fullUrl}${separator}w=900&fm=webp&q=80`;
+  }
+  return fullUrl;
+};
+
 // Accept index, planeScale. Removed onProjectLinkHover, onResumeCarousel.
 function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyProjectFocused, onDeselect }) {
   const groupRef = useRef();
   const materialRef = useRef();
-  const aspectRatio = 16 / 9;
-  const initialRepeatX = 1 / aspectRatio;
-  const initialOffsetX = (1 - initialRepeatX) / 2;
+  const [mediaAspect, setMediaAspect] = useState(16 / 9);
   const [hovered, setHovered] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const videoRef = useRef(null);
+  const videoTextureRef = useRef(null);
   const [texture, setTexture] = useState(null);
   const posterImageUrl = project.fields.poster?.fields?.file?.url;
   const videoUrl = project.fields.video?.fields?.file?.url;
+  const optimizedPosterUrl = useMemo(() => getOptimizedPosterUrl(posterImageUrl), [posterImageUrl]);
 
+  // 1. Fast initial load: load optimized poster image first (or metadata-only video if no poster exists)
   useEffect(() => {
-    let videoElement; let currentTexture; let onCanPlayHandler = null;
+    let isMounted = true;
+    let posterTexture = null;
+    let fallbackVideo = null;
+    let onLoadedData = null;
 
-    const setupTexture = (tex) => {
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
+    const applyTexture = (tex, aspect) => {
+      if (!isMounted) {
+        tex.dispose();
+        return;
+      }
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      if (aspect && Number.isFinite(aspect) && aspect > 0) {
+        setMediaAspect(aspect);
+      }
       setTexture(tex);
       setIsLoaded(true);
     };
 
-    if (videoUrl) {
-      videoElement = document.createElement('video'); videoRef.current = videoElement;
-      videoElement.src = videoUrl; videoElement.crossOrigin = 'anonymous'; videoElement.loop = true; videoElement.muted = true; videoElement.playsInline = true;
-      onCanPlayHandler = () => {
-        if (videoElement) {
-          currentTexture = new THREE.VideoTexture(videoElement);
-          setupTexture(currentTexture);
-          videoElement.pause();
+    if (optimizedPosterUrl) {
+      const loader = new THREE.TextureLoader();
+      loader.setCrossOrigin('anonymous');
+      posterTexture = loader.load(
+        optimizedPosterUrl,
+        (tex) => {
+          const img = tex.image;
+          const aspect = img?.width && img?.height ? img.width / img.height : 16 / 9;
+          applyTexture(tex, aspect);
+        },
+        undefined,
+        (err) => {
+          console.error('Error loading poster texture:', err, optimizedPosterUrl);
         }
+      );
+    } else if (videoUrl) {
+      fallbackVideo = document.createElement('video');
+      videoRef.current = fallbackVideo;
+      fallbackVideo.src = `${videoUrl}#t=0.001`;
+      fallbackVideo.crossOrigin = 'anonymous';
+      fallbackVideo.preload = 'metadata';
+      fallbackVideo.loop = true;
+      fallbackVideo.muted = true;
+      fallbackVideo.playsInline = true;
+      onLoadedData = () => {
+        if (!fallbackVideo || !isMounted) return;
+        const vidTex = new THREE.VideoTexture(fallbackVideo);
+        videoTextureRef.current = vidTex;
+        const aspect = fallbackVideo.videoWidth && fallbackVideo.videoHeight
+          ? fallbackVideo.videoWidth / fallbackVideo.videoHeight
+          : 16 / 9;
+        applyTexture(vidTex, aspect);
+        fallbackVideo.pause();
       };
-      videoElement.addEventListener('loadedmetadata', onCanPlayHandler);
-      videoElement.load();
-    } else if (posterImageUrl) {
-      currentTexture = new THREE.TextureLoader().load(posterImageUrl, (tex) => {
-        setupTexture(tex);
-      }, undefined, (err) => {
-        console.error('Error loading image texture:', err, posterImageUrl);
-      });
+      fallbackVideo.addEventListener('loadeddata', onLoadedData);
+      fallbackVideo.load();
     }
-    return () => {
-      if (videoElement && onCanPlayHandler) { videoElement.removeEventListener('loadedmetadata', onCanPlayHandler); } // Changed event
-      if (videoElement) { 
-        videoElement.pause(); 
-        videoElement.src = ''; // Release video resource
-        videoElement.load(); // Abort any ongoing loading
-        videoRef.current = null; 
-      }
-      if (currentTexture) { currentTexture.dispose(); }
-      setTexture(null); 
-    };
-  }, [videoUrl, posterImageUrl]);
 
-  useEffect(() => {
-    if (videoRef.current && texture instanceof THREE.VideoTexture) {
-      if (isFocused) { // Still play video if focused, though focusing mechanism will change
-        videoRef.current.play().catch(e => console.error("Video play failed on focus:", e, videoUrl));
-      } else {
-        videoRef.current.pause();
+    return () => {
+      isMounted = false;
+      if (posterTexture) posterTexture.dispose();
+      if (fallbackVideo && onLoadedData) {
+        fallbackVideo.removeEventListener('loadeddata', onLoadedData);
       }
+      if (fallbackVideo) {
+        fallbackVideo.pause();
+        fallbackVideo.src = '';
+        fallbackVideo.load();
+        if (videoRef.current === fallbackVideo) videoRef.current = null;
+      }
+    };
+  }, [optimizedPosterUrl, videoUrl]);
+
+  const isFocusedRef = useRef(isFocused);
+  useEffect(() => {
+    isFocusedRef.current = isFocused;
+  }, [isFocused]);
+
+  // 2. Lazy-load video only when hovered (prefetch) or focused (play)
+  useEffect(() => {
+    if (!videoUrl || !optimizedPosterUrl) return;
+    if (!hovered && !isFocused) return;
+    if (videoRef.current) return; // Already created
+
+    const videoEl = document.createElement('video');
+    videoEl.src = videoUrl;
+    videoEl.crossOrigin = 'anonymous';
+    videoEl.preload = 'auto';
+    videoEl.loop = true;
+    videoEl.muted = true;
+    videoEl.playsInline = true;
+    videoRef.current = videoEl;
+
+    const handleCanPlay = () => {
+      if (videoRef.current !== videoEl) return; // Unmounted
+      if (!videoTextureRef.current) {
+        const vidTex = new THREE.VideoTexture(videoEl);
+        vidTex.wrapS = THREE.ClampToEdgeWrapping;
+        vidTex.wrapT = THREE.ClampToEdgeWrapping;
+        videoTextureRef.current = vidTex;
+      }
+      if (videoEl.videoWidth && videoEl.videoHeight) {
+        setMediaAspect(videoEl.videoWidth / videoEl.videoHeight);
+      }
+      if (isFocusedRef.current) {
+        setTexture(videoTextureRef.current);
+        videoEl.play().catch((e) => console.error('Video play failed on focus:', e, videoUrl));
+      }
+    };
+
+    videoEl.addEventListener('canplay', handleCanPlay, { once: true });
+    videoEl.load();
+  }, [hovered, isFocused, videoUrl, optimizedPosterUrl]);
+
+  // Clean up lazy-loaded video on unmount
+  useEffect(() => {
+    return () => {
+      if (videoRef.current) {
+        videoRef.current.pause();
+        videoRef.current.src = '';
+        videoRef.current.load();
+        videoRef.current = null;
+      }
+      if (videoTextureRef.current) {
+        videoTextureRef.current.dispose();
+        videoTextureRef.current = null;
+      }
+    };
+  }, []);
+
+  // 3. Play/pause video and swap texture on focus change
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    if (!videoEl) return;
+
+    if (isFocused) {
+      if (videoEl.readyState >= 2) {
+        if (!videoTextureRef.current) {
+          const vidTex = new THREE.VideoTexture(videoEl);
+          vidTex.wrapS = THREE.ClampToEdgeWrapping;
+          vidTex.wrapT = THREE.ClampToEdgeWrapping;
+          videoTextureRef.current = vidTex;
+        }
+        setTexture(videoTextureRef.current);
+        videoEl.play().catch((e) => console.error('Video play failed on focus:', e, videoUrl));
+      }
+    } else {
+      videoEl.pause();
     }
-  }, [isFocused, texture, videoUrl]); 
+  }, [isFocused, videoUrl]);
+
+  // Keep material uniform in sync when swapping from poster texture to video texture
+  useEffect(() => {
+    if (materialRef.current && texture) {
+      materialRef.current.uniforms.map.value = texture;
+    }
+  }, [texture]);
+
+  // Compute square-crop UV repeat/offset for the unfocused thumbnail state
+  const { initialRepeatX, initialOffsetX, initialRepeatY, initialOffsetY } = useMemo(() => {
+    if (mediaAspect >= 1) {
+      const repeatX = 1 / mediaAspect;
+      return {
+        initialRepeatX: repeatX,
+        initialOffsetX: (1 - repeatX) / 2,
+        initialRepeatY: 1,
+        initialOffsetY: 0,
+      };
+    } else {
+      const repeatY = mediaAspect;
+      return {
+        initialRepeatX: 1,
+        initialOffsetX: 0,
+        initialRepeatY: repeatY,
+        initialOffsetY: (1 - repeatY) / 2,
+      };
+    }
+  }, [mediaAspect]);
 
   useFrame((state, delta) => {
     if (groupRef.current && texture && materialRef.current) {
@@ -128,10 +269,17 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
       // Animate texture offset and repeat via uniforms
       const targetRepeatX = isFocused ? 1 : initialRepeatX;
       const targetOffsetX = isFocused ? 0 : initialOffsetX;
+      const targetRepeatY = isFocused ? 1 : initialRepeatY;
+      const targetOffsetY = isFocused ? 0 : initialOffsetY;
 
-      // Apply to the material
       materialRef.current.uniforms.texRepeat.value.x = MathUtils.lerp(materialRef.current.uniforms.texRepeat.value.x, targetRepeatX, delta * 5);
       materialRef.current.uniforms.texOffset.value.x = MathUtils.lerp(materialRef.current.uniforms.texOffset.value.x, targetOffsetX, delta * 5);
+      materialRef.current.uniforms.texRepeat.value.y = MathUtils.lerp(materialRef.current.uniforms.texRepeat.value.y, targetRepeatY, delta * 5);
+      materialRef.current.uniforms.texOffset.value.y = MathUtils.lerp(materialRef.current.uniforms.texOffset.value.y, targetOffsetY, delta * 5);
+
+      // Remove rounded corners when focused fullscreen so corners never show white borders
+      const targetRadius = isFocused ? 0.0 : 0.15;
+      materialRef.current.uniforms.radius.value = MathUtils.lerp(materialRef.current.uniforms.radius.value, targetRadius, delta * 6);
 
       // Fade in/out logic
       const baseOpacity = isFocused || !anyProjectFocused ? 1.0 : 0.0;
@@ -139,10 +287,6 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
       materialRef.current.uniforms.opacity.value = MathUtils.lerp(materialRef.current.uniforms.opacity.value, targetOpacity, delta * 5);
     }
   });
-
-  // if (isFocused) { // Log for focusing can be removed or kept if needed
-  //   console.log(`ProjectPlane ${project.sys.id} IS FOCUSED.`);
-  // }
 
   if (!texture) { return null; }
 
@@ -171,7 +315,6 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
         <mesh name="front-plane">
           <planeGeometry args={[basePlaneSize, basePlaneSize]} />
           <roundedRectMaterial
-            key={texture.uuid}
             ref={materialRef}
             map={texture}
             radius={0.15}
@@ -179,12 +322,10 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
             transparent={true}
             toneMapped={false}
             opacity={1.0}
-            texRepeat={[initialRepeatX, 1]}
-            texOffset={[initialOffsetX, 0]}
+            texRepeat={[initialRepeatX, initialRepeatY]}
+            texOffset={[initialOffsetX, initialOffsetY]}
           />
         </mesh>
-        {/* "GO TO FULL PROJECT" link removed from here */}
-        {/* Debug angle display REMOVED */}
       </group>
     </Billboard>
   );

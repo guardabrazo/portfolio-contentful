@@ -72,11 +72,15 @@ function CameraController({ isFocused, focusPoint, isOrbiting }) {
     if (!controlsRef.current) return;
 
     let targetFov = 50;
-    if (isFocused) {
+    if (isFocused && focusPoint) {
       const distance = camera.position.distanceTo(focusPoint);
-      const planeSize = 4.5; // This is the base size of the plane geometry.
-      // This is the value to tweak. A smaller value (e.g., 1.2) makes the plane appear larger.
-      const desiredVisibleHeight = planeSize * 0.95; 
+      const planeHeight = 4.5; // Base size of the plane geometry.
+      const planeAspect = 16 / 9;
+      const planeWidth = planeHeight * planeAspect;
+      // Cover the entire viewport at any aspect ratio (object-fit: cover equivalent)
+      // with a slight overscan (0.98) so edges never peek through.
+      const maxHeightForWidth = planeWidth / camera.aspect;
+      const desiredVisibleHeight = Math.min(planeHeight, maxHeightForWidth) * 0.98;
       targetFov = 2 * Math.atan(desiredVisibleHeight / (2 * distance)) * (180 / Math.PI);
     }
     

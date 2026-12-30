@@ -25,25 +25,28 @@ h1 {
 
 .project-footer {
   color: #fff;
-  text-shadow: 0 0 3px rgba(0, 0, 0, 0.3);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7), 0 2px 14px rgba(0, 0, 0, 0.5);
   position: absolute;
   bottom: 0;
   left: 0;
   width: 100%;
-  background-color: transparent; /* Transparent background */
-  padding: 0; /* Remove padding, grid gaps will handle spacing */
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.74) 0%,
+    rgba(0, 0, 0, 0.42) 60%,
+    rgba(0, 0, 0, 0) 100%
+  );
   box-sizing: border-box;
   z-index: 20; 
-  max-height: 35vh; /* Allow slightly more height for grid */
+  max-height: 40vh;
   overflow-y: auto; 
-  /* border-top: 2px solid black;  */
   font-family: 'Darker Grotesque', sans-serif; 
   
-  /* Reverted to two-column Flex Layout */
+  /* Two-column Flex Layout */
   display: flex;
   justify-content: space-between;
   align-items: flex-start; 
-  padding: 10px 15px; 
+  padding: 56px 15px 14px 15px; 
 }
 
 
@@ -83,9 +86,12 @@ h1 {
 }
 
 .transparent-pill {
-  background-color: transparent;
-  border: 1px solid white;
+  background-color: rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.9);
   color: white;
+  text-shadow: none;
 }
 
 .transparent-pill:hover {
