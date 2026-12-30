@@ -6,7 +6,7 @@ import { Billboard, Html, shaderMaterial } from '@react-three/drei';
 import { extend } from '@react-three/fiber';
 
 const RoundedRectMaterial = shaderMaterial(
-  { map: null, radius: 0.15, smoothness: 0.01, opacity: 1.0, texRepeat: new THREE.Vector2(1, 1), texOffset: new THREE.Vector2(0, 0) },
+  { uTexture: null, radius: 0.15, smoothness: 0.01, opacity: 1.0, texRepeat: new THREE.Vector2(1, 1), texOffset: new THREE.Vector2(0, 0) },
   /*glsl*/`
     varying vec2 vUv;
     varying vec2 vOriginalUv;
@@ -19,7 +19,7 @@ const RoundedRectMaterial = shaderMaterial(
     }
   `,
   /*glsl*/`
-    uniform sampler2D map;
+    uniform sampler2D uTexture;
     uniform float radius;
     uniform float smoothness;
     uniform float opacity;
@@ -33,8 +33,8 @@ const RoundedRectMaterial = shaderMaterial(
         float dist = length(max(abs_uv - vec2(1.0 - radius), 0.0)) - radius;
         alpha = 1.0 - smoothstep(-smoothness, 0.0, dist);
       }
-      vec4 texColor = texture2D(map, vUv);
-      gl_FragColor = vec4(texColor.rgb, texColor.a * alpha * opacity);
+      vec4 texColor = texture2D(uTexture, vUv);
+      gl_FragColor = vec4(texColor.rgb, alpha * opacity);
     }
   `
 );
@@ -76,6 +76,7 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
         tex.dispose();
         return;
       }
+      tex.colorSpace = THREE.NoColorSpace;
       tex.wrapS = THREE.ClampToEdgeWrapping;
       tex.wrapT = THREE.ClampToEdgeWrapping;
       if (aspect && Number.isFinite(aspect) && aspect > 0) {
@@ -143,6 +144,33 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
     isFocusedRef.current = isFocused;
   }, [isFocused]);
 
+  const playAndSwapToVideo = (videoEl) => {
+    const swapWhenFrameReady = () => {
+      if (videoRef.current !== videoEl || !isFocusedRef.current) return;
+      if (!videoTextureRef.current) {
+        const vidTex = new THREE.VideoTexture(videoEl);
+        vidTex.colorSpace = THREE.NoColorSpace;
+        vidTex.wrapS = THREE.ClampToEdgeWrapping;
+        vidTex.wrapT = THREE.ClampToEdgeWrapping;
+        videoTextureRef.current = vidTex;
+      }
+      videoTextureRef.current.needsUpdate = true;
+      setTexture(videoTextureRef.current);
+    };
+
+    videoEl
+      .play()
+      .then(() => {
+        if (videoRef.current !== videoEl || !isFocusedRef.current) return;
+        if (typeof videoEl.requestVideoFrameCallback === 'function') {
+          videoEl.requestVideoFrameCallback(swapWhenFrameReady);
+        } else {
+          requestAnimationFrame(swapWhenFrameReady);
+        }
+      })
+      .catch((e) => console.error('Video play failed on focus:', e, videoUrl));
+  };
+
   // 2. Lazy-load video only when hovered (prefetch) or focused (play)
   useEffect(() => {
     if (!videoUrl || !optimizedPosterUrl) return;
@@ -160,18 +188,11 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
 
     const handleCanPlay = () => {
       if (videoRef.current !== videoEl) return; // Unmounted
-      if (!videoTextureRef.current) {
-        const vidTex = new THREE.VideoTexture(videoEl);
-        vidTex.wrapS = THREE.ClampToEdgeWrapping;
-        vidTex.wrapT = THREE.ClampToEdgeWrapping;
-        videoTextureRef.current = vidTex;
-      }
       if (videoEl.videoWidth && videoEl.videoHeight) {
         setMediaAspect(videoEl.videoWidth / videoEl.videoHeight);
       }
       if (isFocusedRef.current) {
-        setTexture(videoTextureRef.current);
-        videoEl.play().catch((e) => console.error('Video play failed on focus:', e, videoUrl));
+        playAndSwapToVideo(videoEl);
       }
     };
 
@@ -202,14 +223,7 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
 
     if (isFocused) {
       if (videoEl.readyState >= 2) {
-        if (!videoTextureRef.current) {
-          const vidTex = new THREE.VideoTexture(videoEl);
-          vidTex.wrapS = THREE.ClampToEdgeWrapping;
-          vidTex.wrapT = THREE.ClampToEdgeWrapping;
-          videoTextureRef.current = vidTex;
-        }
-        setTexture(videoTextureRef.current);
-        videoEl.play().catch((e) => console.error('Video play failed on focus:', e, videoUrl));
+        playAndSwapToVideo(videoEl);
       }
     } else {
       videoEl.pause();
@@ -219,7 +233,7 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
   // Keep material uniform in sync when swapping from poster texture to video texture
   useEffect(() => {
     if (materialRef.current && texture) {
-      materialRef.current.uniforms.map.value = texture;
+      materialRef.current.uniforms.uTexture.value = texture;
     }
   }, [texture]);
 
@@ -316,7 +330,7 @@ function ProjectPlane({ project, position, index, onPlaneClick, isFocused, anyPr
           <planeGeometry args={[basePlaneSize, basePlaneSize]} />
           <roundedRectMaterial
             ref={materialRef}
-            map={texture}
+            uTexture={texture}
             radius={0.15}
             smoothness={0.01}
             transparent={true}
