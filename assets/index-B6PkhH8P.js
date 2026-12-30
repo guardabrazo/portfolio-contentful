@@ -3964,8 +3964,9 @@ No matching component was found for:
       vec2 uv = vOriginalUv * 2.0 - 1.0;
       vec2 abs_uv = abs(uv);
       float alpha = 1.0;
-      if (radius > 0.001) {
-        float dist = length(max(abs_uv - vec2(1.0 - radius), 0.0)) - radius;
+      if (radius > 0.0001) {
+        vec2 q = abs_uv - vec2(1.0 - radius);
+        float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
         alpha = 1.0 - smoothstep(-smoothness, 0.0, dist);
       }
       vec4 texColor = texture2D(uTexture, vUv);
